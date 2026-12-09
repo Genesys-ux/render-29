@@ -1,0 +1,125 @@
+name: Render 60-deg V12 Engine (60s 9x16 3D Animation)
+
+on:
+  workflow_dispatch:
+    inputs:
+      resolution:
+        description: "Output resolution (WxH)"
+        required: true
+        default: "720x1280"
+        type: choice
+        options:
+          - "540x960"
+          - "720x1280"
+          - "1080x1920"
+      samples:
+        description: "Cycles CPU samples (OIDN denoised)"
+        required: true
+        default: "16"
+        type: string
+      motion_blur:
+        description: "Enable camera & crank motion blur"
+        required: true
+        default: true
+        type: boolean
+  push:
+    branches:
+      - main
+    paths:
+      - "render_trigger.txt"
+
+jobs:
+  render-chunks:
+    name: Render Chunk ${{ matrix.chunk }} / 29
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Restore or Download Blender 4.2.16 LTS
+        id: cache-blender
+        uses: actions/cache@v4
+        with:
+          path: ~/blender-4.2.16-linux-x64
+          key: blender-4.2.16-linux-x64-v1
+
+      - name: Install Blender 4.2.16 LTS if not cached
+        if: steps.cache-blender.outputs.cache-hit != 'true'
+        run: |
+          wget -q https://download.blender.org/release/Blender4.2/blender-4.2.16-linux-x64.tar.xz -O /tmp/blender.tar.xz
+          tar -xf /tmp/blender.tar.xz -C ~
+          rm -f /tmp/blender.tar.xz
+
+      - name: Install Blender Linux runtime libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgl1 libx11-6 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6
+
+      - name: Render V12 chunk ${{ matrix.chunk }}
+        run: |
+          set -o pipefail
+          mkdir -p frames_out
+          RES="${{ github.event.inputs.resolution || '720x1280' }}"
+          SAMPLES="${{ github.event.inputs.samples || '16' }}"
+          MB="${{ github.event.inputs.motion_blur || 'true' }}"
+          ~/blender-4.2.16-linux-x64/blender --background --python-exit-code 1 --python scripts/render_chunk_ci.py -- \
+            --chunk ${{ matrix.chunk }} \
+            --total-chunks 30 \
+            --res "$RES" \
+            --samples "$SAMPLES" \
+            --motion-blur "$MB" \
+            --out-dir frames_out \
+            2>&1 | grep --line-buffered -E '^(CI_CHUNK|Rendered frame|AUDIT_|===|Max |Min |Verified |PHASE|Error|Traceback|Blender quit)'
+
+      - name: Upload chunk frames
+        uses: actions/upload-artifact@v4
+        with:
+          name: frames-chunk-${{ matrix.chunk }}
+          path: frames_out/*.png
+          retention-days: 3
+
+  assemble-video:
+    name: Assemble 60s 9x16 MP4
+    needs: render-chunks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all 30 rendered chunks
+        uses: actions/download-artifact@v4
+        with:
+          pattern: frames-chunk-*
+          path: all_frames
+          merge-multiple: true
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+
+      - name: Verify 1,800 frames & encode V12_Engine_60s_9x16.mp4
+        run: |
+          COUNT=$(ls -1 all_frames/frame_*.png | wc -l)
+          echo "Total rendered frames: $COUNT"
+          test "$COUNT" -eq 1800
+          ffmpeg -y -framerate 30 -i all_frames/frame_%04d.png \
+            -c:v libx264 -preset medium -crf 18 -pix_fmt yuv420p -movflags +faststart \
+            V12_Engine_60s_9x16.mp4
+          ffmpeg -y -i V12_Engine_60s_9x16.mp4 -vf "select='not(mod(n,150))',scale=270:480,tile=4x3" -frames:v 1 review_sheet_12frames.png
+
+      - name: Upload Final 60s MP4 & Review Sheet
+        uses: actions/upload-artifact@v4
+        with:
+          name: V12_Engine_60s_Final
+          path: |
+            V12_Engine_60s_9x16.mp4
+            review_sheet_12frames.png
+          retention-days: 30

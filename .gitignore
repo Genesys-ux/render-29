@@ -1,0 +1,21 @@
+# Generated Blender files, renders, and caches
+*.blend
+*.blend1
+*.blend2
+previews/
+renders/
+frames_out/
+all_frames/
+*.mp4
+__pycache__/
+*.pyc
+*.log
+
+# Unused ambientCG formats & maps (keep only _Color, _NormalGL, _Roughness, _Metalness, .hdr)
+assets/**/*.usdc
+assets/**/*.blend
+assets/**/*.mtlx
+assets/**/*.tres
+assets/**/*.png
+assets/**/*_NormalDX.jpg
+assets/**/*_Displacement.jpg
