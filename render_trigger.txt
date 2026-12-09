@@ -1,1 +1,1 @@
-trigger-v1: 60s 60deg V12 720x1280 16-sample Cycles CPU render
+trigger-v2: 60s 60deg V12 720x1280 16-sample render (pre-cached blender mirror fix)

@@ -29,8 +29,41 @@ on:
       - "render_trigger.txt"
 
 jobs:
+  prepare-blender:
+    name: Prepare & Cache Blender 4.2.16 LTS
+    runs-on: ubuntu-latest
+    steps:
+      - name: Restore Blender 4.2.16 LTS cache
+        id: cache-blender
+        uses: actions/cache@v4
+        with:
+          path: ~/blender-4.2.16-linux-x64
+          key: blender-4.2.16-linux-x64-v1
+
+      - name: Download & extract Blender 4.2.16 LTS (with mirror fallback)
+        if: steps.cache-blender.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          URLS=(
+            "https://download.blender.org/release/Blender4.2/blender-4.2.16-linux-x64.tar.xz"
+            "https://mirrors.ocf.berkeley.edu/blender/release/Blender4.2/blender-4.2.16-linux-x64.tar.xz"
+            "https://ftp.nluug.nl/pub/graphics/blender/release/Blender4.2/blender-4.2.16-linux-x64.tar.xz"
+          )
+          SUCCESS=0
+          for U in "${URLS[@]}"; do
+            echo "Trying $U ..."
+            if curl -fSL --retry 5 --retry-delay 5 --connect-timeout 20 "$U" -o /tmp/blender.tar.xz; then
+              SUCCESS=1
+              break
+            fi
+          done
+          test "$SUCCESS" -eq 1
+          tar -xf /tmp/blender.tar.xz -C ~
+          rm -f /tmp/blender.tar.xz
+
   render-chunks:
     name: Render Chunk ${{ matrix.chunk }} / 29
+    needs: prepare-blender
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -42,17 +75,31 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Restore or Download Blender 4.2.16 LTS
+      - name: Restore Blender 4.2.16 LTS cache
         id: cache-blender
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/blender-4.2.16-linux-x64
           key: blender-4.2.16-linux-x64-v1
 
-      - name: Install Blender 4.2.16 LTS if not cached
+      - name: Fallback download Blender 4.2.16 LTS if cache missed
         if: steps.cache-blender.outputs.cache-hit != 'true'
         run: |
-          wget -q https://download.blender.org/release/Blender4.2/blender-4.2.16-linux-x64.tar.xz -O /tmp/blender.tar.xz
+          set -e
+          URLS=(
+            "https://mirrors.ocf.berkeley.edu/blender/release/Blender4.2/blender-4.2.16-linux-x64.tar.xz"
+            "https://ftp.nluug.nl/pub/graphics/blender/release/Blender4.2/blender-4.2.16-linux-x64.tar.xz"
+            "https://download.blender.org/release/Blender4.2/blender-4.2.16-linux-x64.tar.xz"
+          )
+          SUCCESS=0
+          for U in "${URLS[@]}"; do
+            echo "Trying $U ..."
+            if curl -fSL --retry 5 --retry-delay 5 --connect-timeout 20 "$U" -o /tmp/blender.tar.xz; then
+              SUCCESS=1
+              break
+            fi
+          done
+          test "$SUCCESS" -eq 1
           tar -xf /tmp/blender.tar.xz -C ~
           rm -f /tmp/blender.tar.xz
 
